@@ -1,6 +1,9 @@
 class ApiError extends Error {
-    public isOperational:boolean
-  constructor(public statusCode: number, message: string) {
+  public isOperational: boolean;
+  constructor(
+    public statusCode: number,
+    message: string,
+  ) {
     super(message);
     this.statusCode = statusCode;
     this.isOperational = true;
@@ -20,7 +23,7 @@ class ApiError extends Error {
   static forbidden(message = "forbidden") {
     return new ApiError(412, message);
   }
-  static notfound(message = "notfound") {
+  static notFound(message = "notfound") {
     return new ApiError(412, message);
   }
 }

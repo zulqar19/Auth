@@ -1,27 +1,133 @@
-import { eq } from "drizzle-orm"
-import { db } from "../../db"
-import { User, usersTable } from "../../db/schema"
-import ApiError from "../../utils/api-error"
-import { RegisterInput } from "./dto/register.dto"
+import { eq } from "drizzle-orm";
+import { db } from "../../db";
+import { User, usersTable } from "../../db/schema";
+import ApiError from "../../utils/api-error";
+import { RegisterInput } from "./dto/register.dto";
+import { LoginInput } from "./dto/login.dto";
+import bcrypt from "bcrypt";
+import { generateRandomToken } from "../../utils/jwt.utils";
+import crypto, { hash } from "crypto";
+import { sendVerificationEmail } from "../../utils/mail";
 
-const register = async (data : RegisterInput) => {
-    const {firstName , lastName , email , password} =data
-    const existing = await db.select().from(usersTable).where(eq(usersTable.email , email)).limit(1)
+const register = async (data: RegisterInput) => {
+  const { firstName, lastName, email, password } = data;
+  const existing = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.email, email))
+    .limit(1);
 
-    if(existing.length > 0) throw ApiError.conflict("Email already exist")
-    
-    const [user] = await db.insert(usersTable).values({
-        firstName,
-        lastName,
-        email,
-        password,
-    }).returning()
+  if (existing.length > 0) throw ApiError.conflict("Email already exist");
 
-    const {password: __, id: ____, refreshToken: _____, salt: ______,resetPasswordExpires: _, resetPasswordToken: ___,  ...userObj} = user as User
-    return userObj
+  // hash password and salt
+  const salt = await bcrypt.genSalt(10);
+  const hashedPassword = await bcrypt.hash(password, salt);
 
-}
+  const { rawToken, hashedToken } = generateRandomToken();
 
-export {
-    register
-}
+  const [user] = await db
+    .insert(usersTable)
+    .values({
+      firstName,
+      lastName,
+      email,
+      password: hashedPassword,
+      salt,
+      verificationToken: hashedToken,
+    })
+    .returning();
+
+  // verify Email and send verification email here
+  try {
+    await sendVerificationEmail(email, rawToken);
+    console.log(`Verification Email sent to: ${email}`);
+  } catch (error) {
+    console.error("Email sending failed:", error);
+    // Note: User DB mein create ho chuka hai,
+    // ya user ko login par 'resend email' ka option dein.
+  }
+  // remove sensitive data before returning user object
+  const {
+    password: __,
+    id: ____,
+    refreshToken: _____,
+    salt: ______,
+    resetPasswordExpires: _,
+    resetPasswordToken: ___,
+    verificationToken: _______,
+    ...userObj
+  } = user as User;
+  return userObj;
+};
+
+const verifyEmail = async (token: string) => {
+  const hashedEmailToken = crypto
+    .createHash("sha256")
+    .update(token)
+    .digest("hex");
+
+  const [user] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.verificationToken, hashedEmailToken))
+    .limit(1);
+
+  console.log(user);
+
+  if (!user) throw ApiError.notFound("User not found");
+
+  await db
+    .update(usersTable)
+    .set({
+      emailVerified: true,
+      verificationToken: null,
+    })
+    .where(eq(usersTable.id, user.id));
+
+  const {
+    password: __,
+    id: ____,
+    refreshToken: _____,
+    salt: ______,
+    resetPasswordExpires: _,
+    resetPasswordToken: ___,
+    verificationToken: _______,
+    ...userObj
+  } = user as User;
+  return userObj;
+};
+
+const login = async (data: LoginInput) => {
+  const { email, password } = data;
+
+  const [user] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.email, email));
+
+  if (!user) throw ApiError.notFound("Email does not exist");
+
+  const isMatched = await bcrypt.compare(password, user.password || "");
+
+  if (!isMatched) throw ApiError.unauthorized("Invalid Email or Password");
+
+  // email is verified or not check here
+
+  if (!user.emailVerified) throw ApiError.unauthorized("Email not verified");
+
+  // generate access token and refresh token here
+
+  const {
+    password: __,
+    refreshToken: _____,
+    salt: ______,
+    resetPasswordExpires: _,
+    resetPasswordToken: ___,
+    verificationToken: _______,
+    ...userObj
+  } = user as User;
+
+  return userObj;
+};
+
+export { register, login, verifyEmail };
