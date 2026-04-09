@@ -5,7 +5,11 @@ import ApiError from "../../utils/api-error";
 import { RegisterInput } from "./dto/register.dto";
 import { LoginInput } from "./dto/login.dto";
 import bcrypt from "bcrypt";
-import { generateRandomToken } from "../../utils/jwt.utils";
+import {
+  generateAccessToken,
+  generateRandomToken,
+  generateRefreshToken,
+} from "../../utils/jwt.utils";
 import crypto, { hash } from "crypto";
 import { sendVerificationEmail } from "../../utils/mail";
 
@@ -117,6 +121,19 @@ const login = async (data: LoginInput) => {
 
   // generate access token and refresh token here
 
+  const accessToken = await generateAccessToken({ user: user.id });
+  const refreshToken = await generateRefreshToken({ user: user.id });
+
+  const hashedRefreshToken = crypto
+    .createHash("sha256")
+    .update(refreshToken)
+    .digest("hex");
+
+  await db
+    .update(usersTable)
+    .set({ refreshToken: hashedRefreshToken })
+    .where(eq(usersTable.id, user.id));
+
   const {
     password: __,
     refreshToken: _____,
@@ -127,7 +144,33 @@ const login = async (data: LoginInput) => {
     ...userObj
   } = user as User;
 
-  return userObj;
+  return { userObj, accessToken, refreshToken };
 };
 
-export { register, login, verifyEmail };
+const refreshToken = async (token: string) => {
+  const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
+
+  const [user] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.refreshToken, hashedToken))
+    .limit(1);
+
+  if (!user) throw ApiError.unauthorized("Invalid refresh token");
+
+  const accessToken = await generateAccessToken({ user: user.id });
+  const refreshToken = await generateRefreshToken({ user: user.id });
+
+  const hashedRefreshToken = crypto
+    .createHash("sha256")
+    .update(refreshToken)
+    .digest("hex");
+
+  await db
+    .update(usersTable)
+    .set({ refreshToken: hashedRefreshToken })
+    .where(eq(usersTable.id, user.id));
+
+  return { accessToken, refreshToken };
+};
+export { register, login, verifyEmail, refreshToken };

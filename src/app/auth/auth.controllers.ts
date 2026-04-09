@@ -28,4 +28,15 @@ const verifyEmail = async (req: Request, res: Response) => {
   );
 };
 
-export { register, login, verifyEmail };
+const refreshToken = async (req: Request, res: Response) => {
+  const { token } = req.body;
+
+  if (!token || typeof token !== "string") {
+    throw ApiError.badRequest("Refresh token is missing or invalid");
+  }
+
+  const tokens: any = await authService.refreshToken(token);
+  return ApiResponse.ok(res, "Token refreshed successfully", tokens);
+};
+
+export { register, login, verifyEmail, refreshToken };
