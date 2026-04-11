@@ -10,11 +10,11 @@ const router: Router = Router();
 router.post("/register", validate(RegisterDto), controller.register);
 router.post("/login", validate(LoginDto), controller.login);
 
-router.post("/refresh-token", authenticate, controller.refreshToken);
+router.post("/refresh-token", controller.refreshToken);
 router.post("/logout", authenticate, controller.logout);
 
-router.post("/forgot-password", authenticate, controller.forgotPassword);
-router.post("/reset-password", authenticate, controller.resetPassword);
+router.post("/forgot-password", controller.forgotPassword);
+router.post("/reset-password", controller.resetPassword);
 
 router.get("/verify-email", controller.verifyEmail);
 

@@ -9,6 +9,7 @@ import {
   generateAccessToken,
   generateRandomToken,
   generateRefreshToken,
+  verifyRefreshToken,
 } from "../../utils/jwt.utils";
 import crypto, { hash } from "crypto";
 import {
@@ -151,6 +152,11 @@ const login = async (data: LoginInput) => {
 };
 
 const refreshToken = async (token: string) => {
+  try {
+    await verifyRefreshToken(token);
+  } catch {
+    throw ApiError.unauthorized("Invalid refresh token");
+  }
   const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
 
   const [user] = await db
