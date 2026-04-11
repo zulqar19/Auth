@@ -41,3 +41,13 @@ export const sendVerificationEmail = async (email: string, token: string) => {
     html: getVerificationTemplate(verificationUrl), // Template call yahan hogi
   });
 };
+
+export const sendResetPasswordEmail = async (email: string, token: string) => {
+  const resetUrl = `http://localhost:4000/reset-password?token=${token}`;
+
+  return await sendEmail({
+    to: email,
+    subject: "Reset your password",
+    html: `<p>Click <a href="${resetUrl}">here</a> to reset your password. This link will expire in 15 min.</p>`,
+  });
+};

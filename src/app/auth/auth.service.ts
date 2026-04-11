@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 import { db } from "../../db";
 import { User, usersTable } from "../../db/schema";
 import ApiError from "../../utils/api-error";
@@ -11,7 +11,10 @@ import {
   generateRefreshToken,
 } from "../../utils/jwt.utils";
 import crypto, { hash } from "crypto";
-import { sendVerificationEmail } from "../../utils/mail";
+import {
+  sendResetPasswordEmail,
+  sendVerificationEmail,
+} from "../../utils/mail";
 
 const register = async (data: RegisterInput) => {
   const { firstName, lastName, email, password } = data;
@@ -173,4 +176,85 @@ const refreshToken = async (token: string) => {
 
   return { accessToken, refreshToken };
 };
-export { register, login, verifyEmail, refreshToken };
+
+const logout = async (refreshToken: string) => {
+  const hashedToken = crypto
+    .createHash("sha256")
+    .update(refreshToken)
+    .digest("hex");
+
+  await db
+    .update(usersTable)
+    .set({ refreshToken: null })
+    .where(eq(usersTable.refreshToken, hashedToken));
+
+  return;
+};
+
+const forgotPassword = async (email: string) => {
+  if (typeof email !== "string")
+    throw ApiError.badRequest("Provide valid email");
+
+  const [user] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.email, email));
+
+  if (!user) throw ApiError.notFound("User not found with this email");
+
+  const { rawToken, hashedToken } = generateRandomToken();
+
+  const resetTokenExpiry = new Date(Date.now() + 15 * 60 * 1000); // 15 min
+
+  await db
+    .update(usersTable)
+    .set({
+      resetPasswordToken: hashedToken,
+      resetPasswordExpires: resetTokenExpiry,
+    })
+    .where(eq(usersTable.id, user.id));
+
+  await sendResetPasswordEmail(email, rawToken);
+
+  return;
+};
+
+const resetPassword = async (token: string, newPassword: string) => {
+  const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
+  const [user] = await db
+    .select()
+    .from(usersTable)
+    .where(
+      and(
+        eq(usersTable.resetPasswordToken, hashedToken),
+        gt(usersTable.resetPasswordExpires, new Date()),
+      ),
+    )
+    .limit(1);
+
+  if (!user) throw ApiError.badRequest("Invalid or expired reset token");
+
+  const salt = await bcrypt.genSalt(10);
+  const hashedPassword = await bcrypt.hash(newPassword, salt);
+  await db
+    .update(usersTable)
+    .set({
+      password: hashedPassword,
+      salt,
+      resetPasswordToken: null,
+      resetPasswordExpires: null,
+    })
+    .where(eq(usersTable.id, user.id));
+
+  return;
+};
+
+export {
+  register,
+  login,
+  verifyEmail,
+  refreshToken,
+  logout,
+  forgotPassword,
+  resetPassword,
+};
